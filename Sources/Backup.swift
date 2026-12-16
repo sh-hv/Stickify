@@ -115,6 +115,7 @@ extension Library {
         for p in packs {
             for s in p.stickers {
                 if let d = data(s.id) { entries.append((s.id + ".webp", d)) }
+                if let a = soundData(s.id) { entries.append((s.id + ".opus", a)) }
             }
         }
         let zip = Zip.write(entries: entries)
@@ -133,6 +134,7 @@ extension Library {
             p.stickers = p.stickers.filter { files[$0.id + ".webp"] != nil }
             for s in p.stickers {
                 if let d = files[s.id + ".webp"] { writeSticker(s.id, d) }
+                if let a = files[s.id + ".opus"] { try? a.write(to: soundURL(s.id)) }
             }
             if let i = packs.firstIndex(where: { $0.id == p.id }) { packs[i] = p } else { packs.append(p) }
             n += 1

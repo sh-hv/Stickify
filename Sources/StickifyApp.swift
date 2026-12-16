@@ -14,6 +14,7 @@ enum Palette {
 struct StickerMeta: Codable, Identifiable, Hashable {
     var id: String
     var emojis: [String]
+    var sound: Bool? = nil
 }
 
 struct PackMeta: Codable, Identifiable {
@@ -47,6 +48,27 @@ final class Library: ObservableObject {
 
     func data(_ sid: String) -> Data? { try? Data(contentsOf: url(sid)) }
 
+    func soundURL(_ sid: String) -> URL { root.appendingPathComponent(sid + ".opus") }
+
+    func soundData(_ sid: String) -> Data? { try? Data(contentsOf: soundURL(sid)) }
+
+    func removeFiles(_ sid: String) {
+        try? FileManager.default.removeItem(at: url(sid))
+        try? FileManager.default.removeItem(at: soundURL(sid))
+    }
+
+    func setSound(_ packID: String, _ sid: String, _ data: Data?) {
+        guard let i = packs.firstIndex(where: { $0.id == packID }),
+              let j = packs[i].stickers.firstIndex(where: { $0.id == sid }) else { return }
+        if let data, (try? data.write(to: soundURL(sid))) != nil {
+            packs[i].stickers[j].sound = true
+        } else {
+            try? FileManager.default.removeItem(at: soundURL(sid))
+            packs[i].stickers[j].sound = nil
+        }
+        persist()
+    }
+
     func writeSticker(_ sid: String, _ data: Data) {
         try? data.write(to: url(sid))
         cache.removeObject(forKey: sid as NSString)
@@ -76,23 +98,23 @@ final class Library: ObservableObject {
 
     func deletePack(_ id: String) {
         guard let i = packs.firstIndex(where: { $0.id == id }) else { return }
-        for s in packs[i].stickers { try? FileManager.default.removeItem(at: url(s.id)) }
+        for s in packs[i].stickers { removeFiles(s.id) }
         packs.remove(at: i)
         persist()
     }
 
     func deleteAll() {
-        for p in packs { for s in p.stickers { try? FileManager.default.removeItem(at: url(s.id)) } }
+        for p in packs { for s in p.stickers { removeFiles(s.id) } }
         packs = []
         persist()
     }
 
-    func addSticker(_ packID: String, data: Data, emojis: [String]) {
+    func addSticker(_ packID: String, data: Data, emojis: [String], sound: Data? = nil) {
         guard let i = packs.firstIndex(where: { $0.id == packID }) else { return }
         let sid = UUID().uuidString
         writeSticker(sid, data)
         packs[i].stickers.append(StickerMeta(id: sid, emojis: emojis))
-        persist()
+        setSound(packID, sid, sound)
     }
 
     func setEmojis(_ packID: String, _ sid: String, _ emojis: [String]) {
@@ -104,7 +126,7 @@ final class Library: ObservableObject {
 
     func deleteSticker(_ packID: String, _ sid: String) {
         guard let i = packs.firstIndex(where: { $0.id == packID }) else { return }
-        try? FileManager.default.removeItem(at: url(sid))
+        removeFiles(sid)
         packs[i].stickers.removeAll { $0.id == sid }
         persist()
     }
@@ -130,7 +152,11 @@ enum WhatsApp {
         for s in list {
             guard let d = lib.data(s.id) else { continue }
             let em = s.emojis.isEmpty ? ["😀"] : [s.emojis[0]]
-            items.append(["image_data": d.base64EncodedString(), "emojis": em])
+            var item: [String: Any] = ["image_data": d.base64EncodedString(), "emojis": em]
+            if pack.animated, s.sound == true, let a = lib.soundData(s.id), Opus.isValid(a) {
+                item["sound_data"] = a.base64EncodedString()
+            }
+            items.append(item)
         }
         let json: [String: Any] = [
             "identifier": pack.id + "." + String(list.count),

@@ -401,6 +401,9 @@ struct EmojiSheet: View {
     @Binding var selection: String
     let data: Data?
     let warning: String?
+    let animated: Bool
+    let clip: VideoClip?
+    @Binding var sound: Data?
     var onSave: () -> Void
     var body: some View {
         NavigationStack {
@@ -418,6 +421,7 @@ struct EmojiSheet: View {
                     if let warning {
                         Text(tr("تحذير: ", "Warning: ") + warning).font(.footnote).foregroundStyle(.orange)
                     }
+                    if animated { SoundSection(sound: $sound, clip: clip) }
                     EmojiGrid(selection: $selection)
                 }.padding()
             }
@@ -458,6 +462,12 @@ struct StickerEditor: View {
     @State private var warning: String?
     @State private var emoji = "😀"
     @State private var showEmoji = false
+    @State private var sound: Data?
+
+    private var videoClip: VideoClip? {
+        if case .video(let u) = source { return VideoClip(url: u, start: start, length: max(0.5, end - start)) }
+        return nil
+    }
 
     private var isImage: Bool { if case .image = source { return true }; return false }
     private var isVideo: Bool { if case .video = source { return true }; return false }
@@ -503,8 +513,8 @@ struct StickerEditor: View {
             .task { await prepare() }
             .onChange(of: removeBG) { on in toggleBG(on) }
             .sheet(isPresented: $showEmoji) {
-                EmojiSheet(selection: $emoji, data: pendingData, warning: warning) {
-                    if let d = pendingData { lib.addSticker(packID, data: d, emojis: [emoji]) }
+                EmojiSheet(selection: $emoji, data: pendingData, warning: warning, animated: animatedPack, clip: videoClip, sound: $sound) {
+                    if let d = pendingData { lib.addSticker(packID, data: d, emojis: [emoji], sound: sound) }
                     showEmoji = false
                     vc.stop()
                     dismiss()

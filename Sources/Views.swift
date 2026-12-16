@@ -267,6 +267,7 @@ struct StickerDetail: View {
     @EnvironmentObject var lib: Library
     @Environment(\.dismiss) private var dismiss
     @State private var emoji = "😀"
+    @State private var sound: Data?
 
     var body: some View {
         NavigationStack {
@@ -278,6 +279,7 @@ struct StickerDetail: View {
                             Text(emoji).font(.system(size: 48)).padding(6)
                         }
                     }
+                    if lib.packs.first(where: { $0.id == packID })?.animated == true { SoundSection(sound: $sound) }
                     EmojiGrid(selection: $emoji)
                     Button(role: .destructive) {
                         lib.deleteSticker(packID, sticker.id)
@@ -287,11 +289,12 @@ struct StickerDetail: View {
             }
             .navigationTitle(tr("ستيكر", "Sticker"))
             .navigationBarTitleDisplayMode(.inline)
-            .onAppear { emoji = sticker.emojis.first ?? "😀" }
+            .onAppear { emoji = sticker.emojis.first ?? "😀"; sound = lib.soundData(sticker.id) }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(tr("تم", "Done")) {
                         lib.setEmojis(packID, sticker.id, [emoji])
+                        lib.setSound(packID, sticker.id, sound)
                         dismiss()
                     }
                 }
