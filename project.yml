@@ -28,6 +28,7 @@ targets:
         LSApplicationQueriesSchemes: [whatsapp]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSPhotoLibraryUsageDescription: Pick photos and videos to make stickers
+        NSMicrophoneUsageDescription: Record sounds for your stickers
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.stickify.app
