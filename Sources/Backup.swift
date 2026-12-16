@@ -158,12 +158,14 @@ struct ShareSheet: UIViewControllerRepresentable {
 }
 
 struct DocumentPicker: UIViewControllerRepresentable {
+    var types: [UTType] = [.zip, .data]
     var onPick: (URL?) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(onPick) }
 
+
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        let vc = UIDocumentPickerViewController(forOpeningContentTypes: [.zip, .data], asCopy: true)
+        let vc = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
         vc.delegate = context.coordinator
         return vc
     }
