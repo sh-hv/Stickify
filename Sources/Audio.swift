@@ -173,6 +173,9 @@ struct VideoClip { let url: URL; let start: Double; let length: Double }
 
 final class SoundBox: ObservableObject {
     @Published var recording = false
+    @Published var playing = false
+    @Published var played = false
+    private var token = 0
     private var recorder: AVAudioRecorder?
     private let engine = AVAudioEngine()
     private let node = AVAudioPlayerNode()
@@ -188,11 +191,26 @@ final class SoundBox: ObservableObject {
         }
         guard (try? engine.start()) != nil else { return }
         node.stop()
-        node.scheduleBuffer(buf, completionHandler: nil)
+        token += 1
+        let current = token
+        node.scheduleBuffer(buf, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self, self.token == current else { return }
+                self.playing = false; self.played = true
+            }
+        }
         node.play()
+        playing = true
+    }
+
+    func stop() {
+        token += 1
+        node.stop()
+        playing = false
     }
 
     func record() {
+        stop()
         let s = AVAudioSession.sharedInstance()
         s.requestRecordPermission { ok in
             DispatchQueue.main.async {
@@ -215,6 +233,8 @@ final class SoundBox: ObservableObject {
 struct SoundSection: View {
     @Binding var sound: Data?
     var clip: VideoClip? = nil
+    var autoPlay = false
+    @State private var busy = false
     @StateObject private var box = SoundBox()
     @State private var importing = false
     @State private var failed = false
@@ -234,30 +254,37 @@ struct SoundSection: View {
             }
             if let sound {
                 HStack(spacing: 24) {
-                    Button { box.play(sound) } label: { Label(tr("استماع", "Play"), systemImage: "play.fill") }
+                    Button { box.playing ? box.stop() : box.play(sound) } label: {
+                        Label(box.playing ? tr("إيقاف", "Stop") : box.played ? tr("إعادة تشغيل الصوت", "Replay sound") : tr("استماع", "Play"),
+                              systemImage: box.playing ? "stop.fill" : box.played ? "arrow.counterclockwise" : "play.fill")
+                    }
                     Button(role: .destructive) { self.sound = nil } label: { Label(tr("حذف الصوت", "Remove"), systemImage: "trash") }
                 }
                 Text("\(sound.count / 1024) KB").font(.caption).foregroundStyle(.secondary)
             }
+            if busy { ProgressView() }
             if failed {
                 Text(tr("تعذر استخدام هذا الصوت", "Could not use this sound")).font(.caption).foregroundStyle(.red)
             }
         }
         .buttonStyle(.bordered)
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.audio, .movie, UTType(filenameExtension: "opus") ?? .data]) { result in
-            guard case .success(let u) = result else { return }
-            let scoped = u.startAccessingSecurityScopedResource()
-            use(u) { if scoped { u.stopAccessingSecurityScopedResource() } }
+        .sheet(isPresented: $importing) {
+            DocumentPicker(types: [.audio, .movie, .data]) { u in
+                importing = false
+                if let u { use(u) }
+            }
         }
+        .onAppear { if autoPlay, let sound { box.play(sound) } }
+        .onDisappear { box.stop() }
     }
 
-    private func use(_ url: URL, _ start: Double = 0, _ length: Double = 10, done: @escaping () -> Void = {}) {
-        failed = false
+    private func use(_ url: URL, _ start: Double = 0, _ length: Double = 10) {
+        failed = false; busy = true
         Task.detached {
             let d = Opus.make(url: url, start: start, length: length)
-            done()
             await MainActor.run {
-                if let d { sound = d } else { failed = true }
+                busy = false
+                if let d { sound = d; box.play(d) } else { failed = true }
             }
         }
     }
