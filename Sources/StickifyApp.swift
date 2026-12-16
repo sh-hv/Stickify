@@ -159,7 +159,7 @@ enum WhatsApp {
             items.append(item)
         }
         let json: [String: Any] = [
-            "identifier": pack.id + "." + String(list.count),
+            "identifier": pack.id,
             "name": pack.name,
             "publisher": pack.publisher,
             "tray_image": trayPNG.base64EncodedString(),
