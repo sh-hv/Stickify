@@ -51,6 +51,10 @@ enum CropShape: CaseIterable, Identifiable {
         case .free: return nil
         }
     }
+    static func outline(_ r: CGRect, _ rounded: Bool) -> CGPath {
+        let c = rounded ? min(r.width, r.height) * 0.15 : 0
+        return CGPath(roundedRect: r, cornerWidth: c, cornerHeight: c, transform: nil)
+    }
     func rect(_ S: CGFloat) -> CGRect {
         guard let r = ratio else { return CGRect(x: 0, y: 0, width: S, height: S) }
         var w = S, h = S
@@ -64,6 +68,7 @@ struct EditParams {
     var scale: CGFloat = 1
     var offset: CGSize = .zero
     var shape: CropShape = .square
+    var rounded = false
     var lasso: [CGPoint] = []
     var text: String = ""
     var textColor: Color = .white
@@ -87,7 +92,9 @@ struct EditParams {
                 }
             } else {
                 let r = shape.rect(S)
-                c.clip(to: CGRect(x: r.minX * k, y: r.minY * k, width: r.width * k, height: r.height * k))
+                let box = CGRect(x: r.minX * k, y: r.minY * k, width: r.width * k, height: r.height * k)
+                c.addPath(CropShape.outline(box, rounded))
+                c.clip()
             }
             c.translateBy(x: 256 + offset.width * k, y: 256 + offset.height * k)
             c.scaleBy(x: scale, y: scale)
@@ -115,6 +122,7 @@ struct CropDim: Shape {
     var shape: CropShape
     var S: CGFloat
     var lasso: [CGPoint]
+    var rounded: Bool
     func path(in rect: CGRect) -> Path {
         var p = Path()
         p.addRect(rect)
@@ -124,7 +132,7 @@ struct CropDim: Shape {
             for pt in lasso.dropFirst() { p.addLine(to: pt) }
             p.closeSubpath()
         } else {
-            p.addRect(shape.rect(S))
+            p.addPath(Path(CropShape.outline(shape.rect(S), rounded)))
         }
         return p
     }
@@ -175,33 +183,42 @@ struct FramesView: View {
 
 final class VideoController: ObservableObject {
     let player = AVPlayer()
+    @Published var playing = false
+    @Published var time = 0.0
     var start = 0.0
     var end = 3.0
     private var obs: Any?
 
     func load(url: URL) {
         player.replaceCurrentItem(with: AVPlayerItem(url: url))
-        player.isMuted = true
-        obs = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.04, preferredTimescale: 600), queue: .main) { [weak self] t in
+        try? AVAudioSession.sharedInstance().setCategory(.playback)
+        obs = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.03, preferredTimescale: 600), queue: .main) { [weak self] t in
             guard let self else { return }
-            if t.seconds >= self.end - 0.02 { self.seek(self.start) }
+            self.time = t.seconds
+            if self.playing && t.seconds >= self.end - 0.02 { self.seek(self.start) }
         }
         seek(start)
-        player.play()
+        play()
+    }
+
+    func play() {
+        if time < start || time >= end - 0.05 { seek(start) }
+        player.play(); playing = true
     }
 
     func seek(_ t: Double) {
-        player.seek(to: CMTime(seconds: t, preferredTimescale: 600))
+        time = t
+        player.seek(to: CMTime(seconds: t, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
     func setRange(start: Double, end: Double) {
         self.start = start
         self.end = end
         seek(start)
-        player.play()
+        play()
     }
 
-    func stop() { player.pause() }
+    func stop() { player.pause(); playing = false }
 
     deinit {
         if let o = obs { player.removeTimeObserver(o) }
@@ -233,7 +250,7 @@ struct EditCanvas: View {
             mediaView(S)
                 .scaleEffect(p.scale * pinch)
                 .offset(x: p.offset.width + drag.width, y: p.offset.height + drag.height)
-            CropDim(shape: p.shape, S: S, lasso: p.lasso)
+            CropDim(shape: p.shape, S: S, lasso: p.lasso, rounded: p.rounded)
                 .fill(Color.black.opacity(0.55), style: FillStyle(eoFill: true))
                 .allowsHitTesting(false)
             outline
@@ -269,7 +286,7 @@ struct EditCanvas: View {
             .stroke(Color.white, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
             .allowsHitTesting(false)
         } else {
-            Path(p.shape.rect(p.S)).stroke(Color.white.opacity(0.9), lineWidth: 1.5).allowsHitTesting(false)
+            Path(CropShape.outline(p.shape.rect(p.S), p.rounded)).stroke(Color.white.opacity(0.9), lineWidth: 1.5).allowsHitTesting(false)
         }
     }
 
@@ -306,7 +323,9 @@ struct TrimBar: View {
     let winStart: Double
     let winEnd: Double
     let thumbs: [UIImage]
-    var onChange: () -> Void
+    var onScrub: (Double) -> Void
+    var onDone: () -> Void
+    @State private var anchor: Double?
     private let H: CGFloat = 56
     private let hw: CGFloat = 18
     private let minLen = Imaging.minSeconds
@@ -336,21 +355,21 @@ struct TrimBar: View {
                 handle("chevron.compact.right")
                     .offset(x: x0)
                     .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("trim")).onChanged { v in
-                        var s = winStart + Double((v.location.x - hw / 2) / W) * span
-                        s = max(winStart, min(s, end - minLen))
-                        s = max(s, end - maxLen)
-                        start = max(0, s)
-                        onChange()
-                    })
+                        let base = anchor ?? start
+                        anchor = base
+                        let s = base + Double(v.translation.width / W) * span
+                        start = max(0, max(end - maxLen, min(s, end - minLen)))
+                        onScrub(start)
+                    }.onEnded { _ in anchor = nil; onDone() })
                 handle("chevron.compact.left")
                     .offset(x: x1 - hw)
                     .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("trim")).onChanged { v in
-                        var e = winStart + Double((v.location.x + hw / 2) / W) * span
-                        e = min(winEnd, max(e, start + minLen))
-                        e = min(e, start + maxLen)
-                        end = e
-                        onChange()
-                    })
+                        let base = anchor ?? end
+                        anchor = base
+                        let e = base + Double(v.translation.width / W) * span
+                        end = min(winEnd, start + maxLen, max(e, start + minLen))
+                        onScrub(end)
+                    }.onEnded { _ in anchor = nil; onDone() })
             }
             .frame(width: W, height: H)
             .coordinateSpace(name: "trim")
@@ -493,6 +512,7 @@ struct StickerEditor: View {
                     }
                     shapeChips
                     if p.shape == .free { lassoControls }
+                    else { Toggle(tr("زوايا دائرية (r15)", "Rounded corners (r15)"), isOn: $p.rounded) }
                     zoomRow
                     textRow
                     if isImage { Toggle(tr("حذف تلقائي للخلفية", "Auto remove background"), isOn: $removeBG) }
@@ -537,9 +557,28 @@ struct StickerEditor: View {
 
     private var trimSection: some View {
         VStack(spacing: 8) {
-            TrimBar(start: $start, end: $end, winStart: winStart, winEnd: winEnd, thumbs: thumbs) {
-                vc.setRange(start: start, end: end)
+            TrimBar(start: $start, end: $end, winStart: winStart, winEnd: winEnd, thumbs: thumbs, onScrub: { t in vc.stop(); vc.seek(t) },
+                    onDone: { vc.setRange(start: start, end: end) })
+            HStack {
+                Button { vc.playing ? vc.stop() : vc.play() } label: {
+                    Image(systemName: vc.playing ? "pause.circle.fill" : "play.circle.fill").font(.largeTitle)
+                }
+                Slider(value: Binding(get: { min(vidDur, max(0, vc.time)) }, set: { vc.stop(); vc.seek($0) }), in: 0...vidDur)
+                Text(String(format: "%.2f", vc.time)).font(.caption.monospacedDigit())
             }
+            HStack {
+                Button(tr("ابدأ من هنا", "Start here")) {
+                    start = max(0, min(vc.time, vidDur - Imaging.minSeconds))
+                    if end - start < Imaging.minSeconds || end - start > Imaging.maxSeconds { end = min(vidDur, start + Imaging.maxSeconds) }
+                    vc.setRange(start: start, end: end)
+                }
+                Spacer()
+                Button(tr("انتهِ هنا", "End here")) {
+                    end = min(vidDur, max(vc.time, Imaging.minSeconds))
+                    if end - start < Imaging.minSeconds || end - start > Imaging.maxSeconds { start = max(0, end - Imaging.maxSeconds) }
+                    vc.setRange(start: start, end: end)
+                }
+            }.buttonStyle(.bordered)
             HStack {
                 nudgeGroup(tr("البداية", "Start"), value: start,
                            minus: { nudgeStart(-frameStep) }, plus: { nudgeStart(frameStep) })
