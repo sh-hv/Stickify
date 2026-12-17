@@ -385,7 +385,7 @@ struct TrimBar: View {
 
 struct EmojiGrid: View {
     @Binding var selection: String
-    static let all: [String] = ["❤️"] + Array("😀😁😂🤣😊😍🥰😘😎🤩🥳😜🤪😏😴🤔🙄😮😢😭😡🤯😱🥶🤢🤡👻💀👽🤖🎃👍👎👏🙌🙏💪👀🧡💛💚💙💜🖤💔🔥✨🌟💯🎉🎂🍕🍔🍟🍺🎮🚗🐶🐱🐼🦁🐸🙈").map { String($0) }
+    static let all: [String] = ["❤️"] + Array("😀😃😄😁😆😅😂🤣🥲😊😇🙂🙃😉😌😍🥰😘😗😙😚😋😛😝😜🤪🤨🧐🤓😎🥸🤩🥳😏😒😞😔😟😕🙁😣😖😫😩🥺😢😭😤😠😡🤬🤯😳🥵🥶😱😨😰😥😓🤗🤔🫣🤭🫢🤫🤥😶😐😑😬🫠🙄😯😦😧😮😲🥱😴🤤😪😵🤐🥴🤢🤮🤧😷🤒🤕🤑🤠😈👿👹👺🤡💩👻💀👽👾🤖🎃😺😸😹😻😼😽🙀😿😾🙈🙉🙊👋🤚✋🖖👌🤌🤏🤞🫰🤟🤘🤙👈👉👆👇👍👎✊👊👏🙌🫶👐🤲🤝🙏💪👀🧠👑💋🧡💛💚💙💜🖤🤍🤎💔💕💞💓💗💖💘💝💯💢💥💫💦💨💬💤🔥✨🌟⭐⚡🌈🌙🌹🌸🌺🎉🎊🎂🎁🎈🏆⚽🏀🎮🎧🎤🎵🎶📸📱💻💰💸⏰🚗✈🚀🍕🍔🍟🌭🍗🍰🍫🍩🍉🍓☕🫖🍺🐶🐱🐭🐹🐰🦊🐻🐼🐨🐯🦁🐮🐷🐸🐵🐔🐧🦆🦅🦉🐴🦄🐝🦋🐢🐍🐙🐟🐬🐳🐪🐐🐑").map { String($0) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -430,7 +430,8 @@ struct EmojiSheet: View {
                 VStack(spacing: 16) {
                     if let data {
                         ZStack(alignment: .bottomTrailing) {
-                            AnimView(data: data).frame(width: 160, height: 160)
+                            if animated { StickerPlayer(data: data, sound: sound) }
+                            else { AnimView(data: data).frame(width: 160, height: 160) }
                             Text(selection).font(.system(size: 44)).padding(6)
                         }
                     }
@@ -739,6 +740,7 @@ struct StickerEditor: View {
         let params = p
         busy = true; error = nil
         let src = source
+        let wantSound = animatedPack
         let w = working
         let st = start
         let len = max(0.5, end - start)
@@ -753,12 +755,18 @@ struct StickerEditor: View {
                 durs = d
             case .video(let url):
                 frames = Imaging.videoFrames(url: url, start: st, length: len) { params.render($0) }
-                durs = Array(repeating: 1.0 / Imaging.videoFPS, count: frames.count)
+                let ms = 1000.0 / Imaging.videoFPS
+                durs = frames.indices.map { (((Double($0 + 1) * ms).rounded() - (Double($0) * ms).rounded()) + 0.1) / 1000 }
             }
             let data = frames.isEmpty ? nil : Imaging.encode(frames: frames, durations: durs)
             let warn = data.flatMap { WebPInfo.warning($0, animated: frames.count > 1) }
-            await MainActor.run {
+            var clipSound: Data?
+            if wantSound, case .video(let url) = src, data != nil {
+                clipSound = Opus.make(url: url, start: st, length: durs.reduce(0, +), pad: true)
+            }
+            await MainActor.run { [clipSound] in
                 busy = false
+                sound = clipSound
                 if let data {
                     pendingData = data
                     warning = warn
