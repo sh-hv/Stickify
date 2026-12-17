@@ -276,11 +276,13 @@ struct StickerDetail: View {
                 VStack(spacing: 16) {
                     if let d = lib.data(sticker.id) {
                         ZStack(alignment: .bottomTrailing) {
-                            AnimView(data: d).frame(width: 200, height: 200)
+                            if lib.packs.first(where: { $0.id == packID })?.animated == true {
+                                if ready { StickerPlayer(data: d, sound: sound) }
+                            } else { AnimView(data: d).frame(width: 200, height: 200) }
                             Text(emoji).font(.system(size: 48)).padding(6)
                         }
                     }
-                    if lib.packs.first(where: { $0.id == packID })?.animated == true, ready { SoundSection(sound: $sound, autoPlay: true) }
+                    if lib.packs.first(where: { $0.id == packID })?.animated == true, ready { SoundSection(sound: $sound) }
                     EmojiGrid(selection: $emoji)
                     Button(role: .destructive) {
                         lib.deleteSticker(packID, sticker.id)
