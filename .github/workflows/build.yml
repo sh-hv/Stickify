@@ -13,8 +13,17 @@ jobs:
       - name: Generate project
         run: xcodegen generate
       - name: Build unsigned
+        shell: bash
         run: |
-          xcodebuild -project Stickify.xcodeproj -scheme Stickify -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+          xcodebuild -project Stickify.xcodeproj -scheme Stickify -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee build.log
+      - name: Show errors
+        if: failure()
+        run: |
+          {
+            echo '```'
+            grep -E -A3 'error:|fatal error|Stack dump|While ' build.log | head -n 80 || echo 'no error lines found'
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Package IPA
         run: |
           mkdir Payload
