@@ -284,16 +284,18 @@ struct StickerDetail: View {
                     }
                     if lib.packs.first(where: { $0.id == packID })?.animated == true, ready { SoundSection(sound: $sound) }
                     EmojiGrid(selection: $emoji)
-                    Button(role: .destructive) {
-                        lib.deleteSticker(packID, sticker.id)
-                        dismiss()
-                    } label: { Label(tr("حذف الستيكر", "Delete sticker"), systemImage: "trash") }
                 }.padding()
             }
             .navigationTitle(tr("ستيكر", "Sticker"))
             .navigationBarTitleDisplayMode(.inline)
             .onAppear { emoji = sticker.emojis.first ?? "😀"; sound = lib.soundData(sticker.id); ready = true }
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(role: .destructive) {
+                        lib.deleteSticker(packID, sticker.id)
+                        dismiss()
+                    } label: { Image(systemName: "trash") }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(tr("تم", "Done")) {
                         lib.setEmojis(packID, sticker.id, [emoji])
