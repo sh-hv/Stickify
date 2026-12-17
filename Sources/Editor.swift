@@ -435,9 +435,6 @@ struct EmojiSheet: View {
                             Text(selection).font(.system(size: 44)).padding(6)
                         }
                     }
-                    if let data {
-                        Text(String(format: "%.0f KB", Double(data.count) / 1024)).font(.caption).foregroundStyle(.secondary)
-                    }
                     if let warning {
                         Text(tr("تحذير: ", "Warning: ") + warning).font(.footnote).foregroundStyle(.orange)
                     }
@@ -507,10 +504,6 @@ struct StickerEditor: View {
                 VStack(spacing: 14) {
                     canvas
                     if isVideo && vidDur > 0 { trimSection }
-                    if isVideo || isGif {
-                        Text(tr("الدقة 512×512 و15 فريم بالثانية، حسب متطلبات واتساب", "512×512 at 15 fps, per WhatsApp requirements"))
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
                     shapeChips
                     if p.shape == .free { lassoControls }
                     else { Toggle(tr("زوايا دائرية (r15)", "Rounded corners (r15)"), isOn: $p.rounded) }
@@ -560,42 +553,33 @@ struct StickerEditor: View {
         VStack(spacing: 8) {
             TrimBar(start: $start, end: $end, winStart: winStart, winEnd: winEnd, thumbs: thumbs, onScrub: { t in vc.stop(); vc.seek(t) },
                     onDone: { vc.setRange(start: start, end: end) })
-            HStack {
-                Button { vc.playing ? vc.stop() : vc.play() } label: {
-                    Image(systemName: vc.playing ? "pause.circle.fill" : "play.circle.fill").font(.largeTitle)
-                }
+            HStack(spacing: 10) {
                 Slider(value: Binding(get: { min(vidDur, max(0, vc.time)) }, set: { vc.stop(); vc.seek($0) }), in: 0...vidDur)
-                Text(String(format: "%.2f", vc.time)).font(.caption.monospacedDigit())
+                Text(String(format: "%.1fs", end - start)).font(.footnote.monospacedDigit().bold())
             }
-            HStack {
-                Button(tr("ابدأ من هنا", "Start here")) {
+            Dock {
+                DockButton(icon: "arrow.right.to.line", label: tr("ابدأ من هنا", "Start here")) {
                     start = max(0, min(vc.time, vidDur - Imaging.minSeconds))
                     if end - start < Imaging.minSeconds || end - start > Imaging.maxSeconds { end = min(vidDur, start + Imaging.maxSeconds) }
                     vc.setRange(start: start, end: end)
                 }
-                Spacer()
-                Button(tr("انتهِ هنا", "End here")) {
+                DockButton(icon: vc.playing ? "pause.fill" : "play.fill", label: tr("تشغيل", "Play"), active: true) {
+                    vc.playing ? vc.stop() : vc.play()
+                }
+                DockButton(icon: "arrow.left.to.line", label: tr("انتهِ هنا", "End here")) {
                     end = min(vidDur, max(vc.time, Imaging.minSeconds))
                     if end - start < Imaging.minSeconds || end - start > Imaging.maxSeconds { start = max(0, end - Imaging.maxSeconds) }
                     vc.setRange(start: start, end: end)
                 }
-            }.buttonStyle(.bordered)
+                DockButton(icon: zoomed ? "minus.magnifyingglass" : "plus.magnifyingglass", label: tr("تكبير الشريط", "Zoom timeline")) { toggleZoom() }
+            }
+            .environment(\.layoutDirection, .leftToRight)
             HStack {
                 nudgeGroup(tr("البداية", "Start"), value: start,
                            minus: { nudgeStart(-frameStep) }, plus: { nudgeStart(frameStep) })
                 Spacer()
                 nudgeGroup(tr("النهاية", "End"), value: end,
                            minus: { nudgeEnd(-frameStep) }, plus: { nudgeEnd(frameStep) })
-            }
-            HStack {
-                Text(String(format: tr("المدة %.2f ث (الحد الأقصى 10)", "Length %.2fs (max 10)"), end - start))
-                    .font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Button { toggleZoom() } label: {
-                    Label(zoomed ? tr("إلغاء التكبير", "Zoom out") : tr("تكبير الشريط", "Zoom timeline"),
-                          systemImage: zoomed ? "minus.magnifyingglass" : "plus.magnifyingglass")
-                        .font(.caption)
-                }
             }
         }
     }
