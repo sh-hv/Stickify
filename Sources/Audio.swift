@@ -248,28 +248,24 @@ struct SoundSection: View {
     @State private var failed = false
 
     var body: some View {
-        VStack(spacing: 10) {
-            Text(tr("صوت الستيكر (اختياري، حتى 10 ثواني)", "Sticker sound (optional, up to 10 s)")).font(.footnote).foregroundStyle(.secondary)
-            if let clip {
-                Button { use(clip.url, clip.start, clip.length) } label: { Label(tr("صوت الفيديو", "Video sound"), systemImage: "film") }
-            }
-            Button { importing = true } label: { Label(tr("ملف صوتي", "Audio file"), systemImage: "folder") }
-            Button {
-                if box.recording { use(box.finish()) } else { box.record() }
-            } label: {
-                Label(box.recording ? tr("إيقاف وحفظ التسجيل", "Stop and use recording") : tr("تسجيل صوت", "Record"),
-                      systemImage: box.recording ? "stop.circle.fill" : "mic.fill")
-            }
-            if let sound {
-                Button(role: .destructive) { self.sound = nil } label: { Label(tr("حذف الصوت", "Remove"), systemImage: "trash") }
-                Text("\(sound.count / 1024) KB").font(.caption).foregroundStyle(.secondary)
+        VStack(spacing: 8) {
+            Dock {
+                if let clip {
+                    DockButton(icon: "film", label: tr("صوت الفيديو", "Video sound")) { use(clip.url, clip.start, clip.length) }
+                }
+                DockButton(icon: "folder", label: tr("ملف صوتي", "Audio file")) { importing = true }
+                DockButton(icon: box.recording ? "stop.fill" : "mic.fill", label: tr("تسجيل", "Record"), active: box.recording) {
+                    if box.recording { use(box.finish()) } else { box.record() }
+                }
+                if sound != nil {
+                    DockButton(icon: "trash", label: tr("حذف الصوت", "Remove sound"), tint: .red) { sound = nil }
+                }
             }
             if busy { ProgressView() }
             if failed {
                 Text(tr("تعذر استخدام هذا الصوت", "Could not use this sound")).font(.caption).foregroundStyle(.red)
             }
         }
-        .buttonStyle(.bordered)
         .sheet(isPresented: $importing) {
             DocumentPicker(types: [.audio, .movie, .data]) { u in
                 importing = false
@@ -301,17 +297,19 @@ struct StickerPlayer: View {
     @State private var played = false
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 12) {
             TimelineView(.animation(paused: began == nil)) { context in
                 if let image = frame(at: context.date) {
                     Image(uiImage: image).resizable().scaledToFit()
                 } else { Color.clear }
             }
-            .frame(width: 200, height: 200)
-            Button { began == nil ? play() : stop() } label: {
-                Label(began != nil ? tr("إيقاف", "Stop") : played ? tr("إعادة التشغيل", "Replay") : tr("تشغيل", "Play"),
-                      systemImage: began != nil ? "stop.fill" : played ? "arrow.counterclockwise" : "play.fill")
-            }.buttonStyle(.borderedProminent)
+            .frame(width: 220, height: 220)
+            .padding(12)
+            .background(Color.gray.opacity(0.12), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            Dock {
+                DockButton(icon: began != nil ? "stop.fill" : played ? "arrow.counterclockwise" : "play.fill",
+                           label: tr("تشغيل", "Play"), active: true) { began == nil ? play() : stop() }
+            }
         }
         .task {
             guard let anim = SDAnimatedImage(data: data) else { return }
@@ -345,4 +343,34 @@ struct StickerPlayer: View {
     }
 
     private func stop() { box.stop(); began = nil }
+}
+
+// Floating bar of round icon buttons
+struct Dock<Content: View>: View {
+    @ViewBuilder var content: Content
+    var body: some View {
+        HStack(spacing: 14) { content }
+            .padding(8)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08)))
+    }
+}
+
+struct DockButton: View {
+    let icon: String
+    let label: String
+    var active = false
+    var tint = Color.primary
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 19, weight: .semibold))
+                .frame(width: 46, height: 46)
+                .foregroundStyle(active ? Color.white : tint)
+                .background(active ? Color.accentColor : Color.gray.opacity(0.15), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
 }
