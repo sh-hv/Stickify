@@ -361,16 +361,40 @@ struct DockButton: View {
     let label: String
     var active = false
     var tint = Color.primary
+    var repeating = false
     let action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 19, weight: .semibold))
-                .frame(width: 46, height: 46)
-                .foregroundStyle(active ? Color.white : tint)
-                .background(active ? Color.accentColor : Color.gray.opacity(0.15), in: Circle())
+    @State private var task: Task<Void, Never>?
+
+    private var face: some View {
+        Image(systemName: icon)
+            .font(.system(size: 19, weight: .semibold))
+            .frame(width: 46, height: 46)
+            .foregroundStyle(active ? Color.white : tint)
+            .background(active ? Color.accentColor : Color.gray.opacity(0.15), in: Circle())
+    }
+
+    @ViewBuilder var body: some View {
+        if repeating {
+            face
+                .gesture(DragGesture(minimumDistance: 0)
+                    .onChanged { _ in begin() }
+                    .onEnded { _ in task?.cancel(); task = nil })
+                .accessibilityLabel(label)
+                .accessibilityAddTraits(.isButton)
+        } else {
+            Button(action: action) { face }.buttonStyle(.plain).accessibilityLabel(label)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
+    }
+
+    private func begin() {
+        guard task == nil else { return }
+        action()
+        task = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            while !Task.isCancelled {
+                action()
+                try? await Task.sleep(nanoseconds: 70_000_000)
+            }
+        }
     }
 }
