@@ -347,7 +347,7 @@ struct SettingsView: View {
                     SCard(tr("حول", "About")) {
                         HStack {
                             SRow(icon: "info.circle", title: tr("الإصدار", "Version"))
-                            Text("1.3").foregroundStyle(.secondary)
+                            Text("2.0").foregroundStyle(.secondary)
                         }
                     }
                     linksSection
