@@ -507,15 +507,15 @@ struct StickerEditor: View {
                     if isVideo && vidDur > 0 { trimSection }
                     shapeChips
                     if p.shape == .free { lassoControls }
-                    if (isVideo && vidDur > 0) || p.shape != .free {
+                    if (isVideo && vidDur > 0) || p.shape != .free || isImage {
                         HStack(spacing: 12) {
                             if isVideo && vidDur > 0 { trimDock }
                             if p.shape != .free { roundDock }
+                            if isImage { bgDock }
                         }
                     }
                     zoomRow
                     textRow
-                    if isImage { Toggle(tr("حذف تلقائي للخلفية", "Auto remove background"), isOn: $removeBG) }
                     if let error { Text(error).foregroundStyle(.red).font(.footnote) }
                 }.padding()
             }
@@ -588,6 +588,12 @@ struct StickerEditor: View {
     private var roundDock: some View {
         Dock {
             DockButton(icon: "app", label: tr("زوايا دائرية", "Rounded corners"), active: p.rounded) { p.rounded.toggle() }
+        }
+    }
+
+    private var bgDock: some View {
+        Dock {
+            DockButton(icon: "person.and.background.dotted", label: tr("حذف الخلفية", "Remove background"), active: removeBG) { removeBG.toggle() }
         }
     }
 
