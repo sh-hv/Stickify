@@ -333,26 +333,33 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                languageSection
-                appearanceSection
-                Section(tr("افتراضيات", "Defaults")) {
-                    TextField(tr("اسم الناشر الافتراضي", "Default publisher name"), text: $publisher)
-                }
-                backupSection
-                Section(tr("حول", "About")) {
-                    HStack { Text(tr("الإصدار", "Version")); Spacer(); Text("1.3").foregroundStyle(.secondary) }
-                }
-                linksSection
-                Section {
-                    Button(tr("مسح كل البيانات", "Delete all data"), role: .destructive) { showWipe = true }
-                }
-                Section {
-                    Text("أبرأ ذمتي من أي استخدام غير لائق للتطبيق")
-                        .foregroundStyle(.red).font(.footnote.bold())
-                    Text("I disclaim any responsibility for inappropriate use of this app")
-                        .foregroundStyle(.red).font(.footnote.bold())
-                }
+            ScrollView {
+                VStack(spacing: 16) {
+                    languageSection
+                    appearanceSection
+                    SCard(tr("افتراضيات", "Defaults")) {
+                        SRow(icon: "person.fill", title: tr("اسم الناشر الافتراضي", "Default publisher name"))
+                        TextField(tr("الاسم", "Name"), text: $publisher)
+                            .padding(12)
+                            .background(Color.gray.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    backupSection
+                    SCard(tr("حول", "About")) {
+                        HStack {
+                            SRow(icon: "info.circle", title: tr("الإصدار", "Version"))
+                            Text("1.3").foregroundStyle(.secondary)
+                        }
+                    }
+                    linksSection
+                    Button { showWipe = true } label: {
+                        SCard(nil) { SRow(icon: "trash", title: tr("مسح كل البيانات", "Delete all data"), tint: .red) }
+                    }.buttonStyle(.plain)
+                    VStack(spacing: 4) {
+                        Text("أبرأ ذمتي من أي استخدام غير لائق للتطبيق")
+                        Text("I disclaim any responsibility for inappropriate use of this app")
+                    }
+                    .foregroundStyle(.red).font(.footnote.bold()).multilineTextAlignment(.center).padding(.horizontal)
+                }.padding()
             }
             .navigationTitle(tr("الإعدادات", "Settings"))
             .navigationBarTitleDisplayMode(.inline)
@@ -375,7 +382,7 @@ struct SettingsView: View {
     }
 
     private var languageSection: some View {
-        Section(tr("اللغة", "Language")) {
+        SCard(tr("اللغة", "Language")) {
             Picker("", selection: $lang) {
                 Text("العربية").tag("ar")
                 Text("English").tag("en")
@@ -384,17 +391,16 @@ struct SettingsView: View {
     }
 
     private var appearanceSection: some View {
-        Section(tr("المظهر", "Appearance")) {
+        SCard(tr("المظهر", "Appearance")) {
             Picker("", selection: $theme) {
                 Text(tr("تلقائي", "System")).tag(0)
                 Text(tr("فاتح", "Light")).tag(1)
                 Text(tr("داكن", "Dark")).tag(2)
             }.pickerStyle(.segmented)
-            HStack(spacing: 14) {
-                Text(tr("لون التطبيق", "Accent color"))
-                Spacer()
+            HStack(spacing: 12) {
+                SRow(icon: "paintpalette.fill", title: tr("لون التطبيق", "Accent color"))
                 ForEach(0..<Palette.colors.count, id: \.self) { i in
-                    Circle().fill(Palette.colors[i]).frame(width: 28, height: 28)
+                    Circle().fill(Palette.colors[i]).frame(width: 26, height: 26)
                         .overlay(Circle().stroke(Color.primary, lineWidth: accent == i ? 3 : 0))
                         .onTapGesture { accent = i }
                 }
@@ -403,18 +409,19 @@ struct SettingsView: View {
     }
 
     private var backupSection: some View {
-        Section(tr("النسخ الاحتياطي", "Backup")) {
+        SCard(tr("النسخ الاحتياطي", "Backup")) {
             Button {
                 if let u = lib.makeBackup() { status = nil; sheet = .share(u) }
                 else { status = tr("تعذر إنشاء النسخة", "Could not create the backup") }
-            } label: { Label(tr("إنشاء نسخة احتياطية (ZIP)", "Create backup (ZIP)"), systemImage: "square.and.arrow.up") }
+            } label: { SRow(icon: "square.and.arrow.up", title: tr("إنشاء نسخة احتياطية (ZIP)", "Create backup (ZIP)")) }
+            .buttonStyle(.plain)
             .disabled(lib.packs.isEmpty)
+            .opacity(lib.packs.isEmpty ? 0.4 : 1)
             Button {
                 status = nil
                 sheet = .picker
-            } label: {
-                Label(tr("استرجاع من نسخة احتياطية", "Restore from backup"), systemImage: "square.and.arrow.down")
-            }
+            } label: { SRow(icon: "square.and.arrow.down", title: tr("استرجاع من نسخة احتياطية", "Restore from backup")) }
+            .buttonStyle(.plain)
             if let status {
                 Text(status).font(.caption).foregroundStyle(.secondary)
             }
@@ -422,7 +429,7 @@ struct SettingsView: View {
     }
 
     private var linksSection: some View {
-        Section(tr("حسابي", "Follow me")) {
+        SCard(tr("حسابي", "Follow me")) {
             linkRow(logo: "XLogo", title: "Spidey", url: "https://x.com/sh_hhv")
         }
     }
@@ -458,5 +465,38 @@ struct SettingsView: View {
             return
         }
         status = tr("تم استرجاع \(n) حزمة", "Restored \(n) pack(s)")
+    }
+}
+
+// Settings building blocks: same cards and round icons as the rest of the app
+struct SCard<Content: View>: View {
+    let title: String?
+    @ViewBuilder var content: Content
+    init(_ title: String?, @ViewBuilder content: () -> Content) { self.title = title; self.content = content() }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if let title { Text(title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary) }
+            content
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.gray.opacity(0.12), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+}
+
+struct SRow: View {
+    let icon: String
+    let title: String
+    var tint = Color.accentColor
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 15, weight: .semibold))
+                .frame(width: 36, height: 36)
+                .foregroundStyle(tint)
+                .background(tint.opacity(0.15), in: Circle())
+            Text(title).foregroundStyle(tint == .red ? Color.red : Color.primary)
+            Spacer(minLength: 0)
+        }
     }
 }
