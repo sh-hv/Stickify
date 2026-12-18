@@ -473,6 +473,7 @@ struct StickerEditor: View {
     @State private var winStart = 0.0
     @State private var winEnd = 1.0
     @State private var zoomed = false
+    @State private var editingStart = true
     @State private var busy = false
     @State private var error: String?
     @State private var pendingData: Data?
@@ -506,7 +507,12 @@ struct StickerEditor: View {
                     if isVideo && vidDur > 0 { trimSection }
                     shapeChips
                     if p.shape == .free { lassoControls }
-                    else { Toggle(tr("زوايا دائرية (r15)", "Rounded corners (r15)"), isOn: $p.rounded) }
+                    if (isVideo && vidDur > 0) || p.shape != .free {
+                        HStack(spacing: 12) {
+                            if isVideo && vidDur > 0 { trimDock }
+                            if p.shape != .free { roundDock }
+                        }
+                    }
                     zoomRow
                     textRow
                     if isImage { Toggle(tr("حذف تلقائي للخلفية", "Auto remove background"), isOn: $removeBG) }
@@ -551,47 +557,38 @@ struct StickerEditor: View {
 
     private var trimSection: some View {
         VStack(spacing: 8) {
-            TrimBar(start: $start, end: $end, winStart: winStart, winEnd: winEnd, thumbs: thumbs, onScrub: { t in vc.stop(); vc.seek(t) },
+            TrimBar(start: $start, end: $end, winStart: winStart, winEnd: winEnd, thumbs: thumbs,
+                    onScrub: { t in
+                        editingStart = abs(t - start) <= abs(t - end)
+                        vc.stop(); vc.seek(t)
+                    },
                     onDone: { vc.setRange(start: start, end: end) })
             HStack(spacing: 10) {
                 Slider(value: Binding(get: { min(vidDur, max(0, vc.time)) }, set: { vc.stop(); vc.seek($0) }), in: 0...vidDur)
                 Text(String(format: "%.1fs", end - start)).font(.footnote.monospacedDigit().bold())
             }
-            Dock {
-                DockButton(icon: "arrow.right.to.line", label: tr("ابدأ من هنا", "Start here")) {
-                    start = max(0, min(vc.time, vidDur - Imaging.minSeconds))
-                    if end - start < Imaging.minSeconds || end - start > Imaging.maxSeconds { end = min(vidDur, start + Imaging.maxSeconds) }
-                    vc.setRange(start: start, end: end)
-                }
-                DockButton(icon: vc.playing ? "pause.fill" : "play.fill", label: tr("تشغيل", "Play"), active: true) {
-                    vc.playing ? vc.stop() : vc.play()
-                }
-                DockButton(icon: "arrow.left.to.line", label: tr("انتهِ هنا", "End here")) {
-                    end = min(vidDur, max(vc.time, Imaging.minSeconds))
-                    if end - start < Imaging.minSeconds || end - start > Imaging.maxSeconds { start = max(0, end - Imaging.maxSeconds) }
-                    vc.setRange(start: start, end: end)
-                }
-                DockButton(icon: zoomed ? "minus.magnifyingglass" : "plus.magnifyingglass", label: tr("تكبير الشريط", "Zoom timeline")) { toggleZoom() }
-            }
-            .environment(\.layoutDirection, .leftToRight)
-            HStack {
-                nudgeGroup(tr("البداية", "Start"), value: start,
-                           minus: { nudgeStart(-frameStep) }, plus: { nudgeStart(frameStep) })
-                Spacer()
-                nudgeGroup(tr("النهاية", "End"), value: end,
-                           minus: { nudgeEnd(-frameStep) }, plus: { nudgeEnd(frameStep) })
-            }
         }
     }
 
-    private func nudgeGroup(_ title: String, value: Double, minus: @escaping () -> Void, plus: @escaping () -> Void) -> some View {
-        HStack(spacing: 6) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
-            Button(action: minus) { Image(systemName: "minus.circle") }
-            Text(String(format: "%.2f", value)).font(.caption.monospacedDigit()).frame(minWidth: 44)
-            Button(action: plus) { Image(systemName: "plus.circle") }
-        }.buttonStyle(.borderless)
+    private var trimDock: some View {
+        Dock {
+            DockButton(icon: "backward.frame.fill", label: tr("فريم للخلف", "Previous frame"), repeating: true) { step(-frameStep) }
+            DockButton(icon: vc.playing ? "pause.fill" : "play.fill", label: tr("تشغيل", "Play"), active: true) {
+                vc.playing ? vc.stop() : vc.play()
+            }
+            DockButton(icon: "forward.frame.fill", label: tr("فريم للأمام", "Next frame"), repeating: true) { step(frameStep) }
+            DockButton(icon: zoomed ? "minus.magnifyingglass" : "plus.magnifyingglass", label: tr("تكبير الشريط", "Zoom timeline")) { toggleZoom() }
+        }
+        .environment(\.layoutDirection, .leftToRight)
     }
+
+    private var roundDock: some View {
+        Dock {
+            DockButton(icon: "app", label: tr("زوايا دائرية", "Rounded corners"), active: p.rounded) { p.rounded.toggle() }
+        }
+    }
+
+    private func step(_ d: Double) { editingStart ? nudgeStart(d) : nudgeEnd(d) }
 
     private var shapeChips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -693,7 +690,8 @@ struct StickerEditor: View {
         s = max(0, min(s, end - Imaging.minSeconds))
         s = max(s, end - Imaging.maxSeconds)
         start = s
-        vc.setRange(start: start, end: end)
+        vc.start = start; vc.end = end
+        vc.stop(); vc.seek(start)
     }
 
     private func nudgeEnd(_ d: Double) {
@@ -701,7 +699,8 @@ struct StickerEditor: View {
         x = min(vidDur, max(x, start + Imaging.minSeconds))
         x = min(x, start + Imaging.maxSeconds)
         end = x
-        vc.setRange(start: start, end: end)
+        vc.start = start; vc.end = end
+        vc.stop(); vc.seek(end)
     }
 
     private func toggleBG(_ on: Bool) {
