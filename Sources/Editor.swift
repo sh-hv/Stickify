@@ -562,7 +562,10 @@ struct StickerEditor: View {
                         editingStart = abs(t - start) <= abs(t - end)
                         vc.stop(); vc.seek(t)
                     },
-                    onDone: { vc.setRange(start: start, end: end) })
+                    onDone: {
+                        vc.start = start; vc.end = end
+                        vc.stop(); vc.seek(editingStart ? start : end)
+                    })
             HStack(spacing: 10) {
                 Slider(value: Binding(get: { min(vidDur, max(0, vc.time)) }, set: { vc.stop(); vc.seek($0) }), in: 0...vidDur)
                 Text(String(format: "%.1fs", end - start)).font(.footnote.monospacedDigit().bold())
