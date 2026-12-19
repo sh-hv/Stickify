@@ -451,9 +451,16 @@ struct SettingsView: View {
     private func logoImage(_ name: String) -> some View {
         if UIImage(named: name) != nil {
             Image(name).renderingMode(.template).resizable().scaledToFit()
-                .frame(width: 22, height: 22).foregroundStyle(.primary)
+                .frame(width: 16, height: 16)
+                .frame(width: 36, height: 36)
+                .foregroundStyle(Color.accentColor)
+                .background(Color.accentColor.opacity(0.15), in: Circle())
         } else {
-            Image(systemName: "link").frame(width: 22, height: 22)
+            Image(systemName: "link")
+                .font(.system(size: 15, weight: .semibold))
+                .frame(width: 36, height: 36)
+                .foregroundStyle(Color.accentColor)
+                .background(Color.accentColor.opacity(0.15), in: Circle())
         }
     }
 
