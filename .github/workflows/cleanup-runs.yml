@@ -1,0 +1,21 @@
+name: Delete old runs
+on:
+  workflow_dispatch:
+permissions:
+  actions: write
+  contents: read
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Delete all finished runs except the newest
+        run: |
+          set -eo pipefail
+          gh run list --limit 1000 --json databaseId,createdAt,status \
+            --jq "map(select(.status == \"completed\" and .databaseId != ${{ github.run_id }})) | sort_by(.createdAt) | reverse | .[1:][].databaseId" |
+          while read -r id; do
+            gh run delete "$id" || true
+          done
