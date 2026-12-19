@@ -24,6 +24,8 @@ targets:
       path: Sources/Info.plist
       properties:
         CFBundleDisplayName: Stickify
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         LSApplicationQueriesSchemes: [whatsapp]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
