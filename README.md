@@ -48,3 +48,7 @@ Sources/                                 app source
 iOS 16 or later. WhatsApp installed to add packs.
 
 Sticker sound needs WhatsApp for iOS 2.26.48.23 or later.
+
+---
+
+[![Changelog](https://img.shields.io/badge/Changelog-view%20release%20notes-blue?style=for-the-badge)](CHANGELOG.md)
