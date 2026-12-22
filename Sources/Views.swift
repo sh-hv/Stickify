@@ -82,10 +82,19 @@ struct PackRow: View {
             .background(Color.gray.opacity(0.15), in: RoundedRectangle(cornerRadius: 12))
             VStack(alignment: .leading, spacing: 4) {
                 Text(pack.name).font(.headline)
-                Text("\(pack.stickers.count)/30 · " + (pack.animated ? tr("متحركة", "Animated") : tr("صور", "Images")))
+                Text("\(pack.stickers.count)/30 · " + (pack.animated ? tr("متحركة", "Animated") : tr("صور", "Images")) + " · " + sizeText)
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
+    }
+
+    private var sizeText: String {
+        let bytes = pack.stickers.reduce(0) { sum, s in
+            let image = (try? FileManager.default.attributesOfItem(atPath: lib.url(s.id).path)[.size] as? Int) ?? 0
+            let sound = (try? FileManager.default.attributesOfItem(atPath: lib.soundURL(s.id).path)[.size] as? Int) ?? 0
+            return sum + image + sound
+        }
+        return ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
     }
 }
 
