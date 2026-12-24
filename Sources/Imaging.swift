@@ -125,17 +125,17 @@ enum Imaging {
         return nil
     }
 
-    static func videoFrames(url: URL, start: Double, length: Double, transform: (UIImage) -> UIImage) -> [UIImage] {
+    static func videoFrames(url: URL, start: Double, length: Double, fps: Double = Imaging.videoFPS, transform: (UIImage) -> UIImage) -> [UIImage] {
         let gen = AVAssetImageGenerator(asset: AVURLAsset(url: url))
         gen.appliesPreferredTrackTransform = true
         gen.maximumSize = CGSize(width: 768, height: 768)
         gen.requestedTimeToleranceBefore = .zero
         gen.requestedTimeToleranceAfter = .zero
-        let n = min(150, max(2, Int(length * videoFPS)))
+        let n = min(150, max(2, Int(length * fps)))
         var frames: [UIImage] = []
         for i in 0..<n {
             autoreleasepool {
-                let t = CMTime(seconds: start + Double(i) / videoFPS, preferredTimescale: 600)
+                let t = CMTime(seconds: start + Double(i) / fps, preferredTimescale: 600)
                 if let cg = try? gen.copyCGImage(at: t, actualTime: nil) {
                     frames.append(transform(UIImage(cgImage: cg)))
                 } else if let last = frames.last {
