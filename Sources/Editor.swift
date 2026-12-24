@@ -474,6 +474,7 @@ struct StickerEditor: View {
     @State private var winEnd = 1.0
     @State private var zoomed = false
     @State private var editingStart = true
+    @State private var fps: Double = Imaging.videoFPS
     @State private var busy = false
     @State private var error: String?
     @State private var pendingData: Data?
@@ -510,9 +511,10 @@ struct StickerEditor: View {
                     if (isVideo && vidDur > 0) || p.shape != .free || isImage {
                         HStack(spacing: 12) {
                             if isVideo && vidDur > 0 { trimDock }
-                            if p.shape != .free { roundDock }
+                            else if p.shape != .free { roundDock }
                             if isImage { bgDock }
                         }
+                    }
                     }
                     zoomRow
                     textRow
@@ -553,7 +555,7 @@ struct StickerEditor: View {
         }
     }
 
-    private var frameStep: Double { 1.0 / Imaging.videoFPS }
+    private var frameStep: Double { 1.0 / fps }
 
     private var trimSection: some View {
         VStack(spacing: 8) {
@@ -573,15 +575,24 @@ struct StickerEditor: View {
         }
     }
 
+    // One dock: trim controls | divider | FPS and rounded corners
     private var trimDock: some View {
-        Dock {
+        HStack(spacing: 8) {
             DockButton(icon: "backward.frame.fill", label: tr("فريم للخلف", "Previous frame"), repeating: true) { step(-frameStep) }
             DockButton(icon: vc.playing ? "pause.fill" : "play.fill", label: tr("تشغيل", "Play"), active: true) {
                 vc.playing ? vc.stop() : vc.play()
             }
             DockButton(icon: "forward.frame.fill", label: tr("فريم للأمام", "Next frame"), repeating: true) { step(frameStep) }
             DockButton(icon: zoomed ? "minus.magnifyingglass" : "plus.magnifyingglass", label: tr("تكبير الشريط", "Zoom timeline")) { toggleZoom() }
+            Capsule().fill(Color.primary.opacity(0.15)).frame(width: 1, height: 26)
+            fpsButton
+            if p.shape != .free {
+                DockButton(icon: "app", label: tr("زوايا دائرية", "Rounded corners"), active: p.rounded) { p.rounded.toggle() }
+            }
         }
+        .padding(8)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08)))
         .environment(\.layoutDirection, .leftToRight)
     }
 
@@ -589,6 +600,21 @@ struct StickerEditor: View {
         Dock {
             DockButton(icon: "app", label: tr("زوايا دائرية", "Rounded corners"), active: p.rounded) { p.rounded.toggle() }
         }
+    }
+
+    private var fpsButton: some View {
+        Button { fps = fps == 15 ? 12 : 15 } label: {
+            Text("\(Int(fps))")
+                .font(.system(size: 21, weight: .bold, design: .rounded))
+                .frame(width: 46, height: 46)
+                .background(Color.gray.opacity(0.15), in: Circle())
+                .overlay(alignment: .topTrailing) {
+                    Text("FPS").font(.system(size: 7, weight: .heavy)).foregroundStyle(.secondary)
+                        .padding(.top, 6).padding(.trailing, 4)
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("FPS")
     }
 
     private var bgDock: some View {
@@ -733,6 +759,7 @@ struct StickerEditor: View {
         busy = true; error = nil
         let src = source
         let wantSound = animatedPack
+        let fps = self.fps
         let w = working
         let st = start
         let len = max(0.5, end - start)
@@ -746,8 +773,8 @@ struct StickerEditor: View {
                 frames = fr.map { params.render($0) }
                 durs = d
             case .video(let url):
-                frames = Imaging.videoFrames(url: url, start: st, length: len) { params.render($0) }
-                let ms = 1000.0 / Imaging.videoFPS
+                frames = Imaging.videoFrames(url: url, start: st, length: len, fps: fps) { params.render($0) }
+                let ms = 1000.0 / fps
                 durs = frames.indices.map { (((Double($0 + 1) * ms).rounded() - (Double($0) * ms).rounded()) + 0.1) / 1000 }
             }
             let data = frames.isEmpty ? nil : Imaging.encode(frames: frames, durations: durs)
