@@ -515,7 +515,6 @@ struct StickerEditor: View {
                             if isImage { bgDock }
                         }
                     }
-                    }
                     zoomRow
                     textRow
                     if let error { Text(error).foregroundStyle(.red).font(.footnote) }
