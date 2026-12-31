@@ -162,6 +162,10 @@ struct PackView: View {
     @State private var detail: StickerMeta?
     @State private var showRename = false
     @State private var newName = ""
+    @State private var sending = false
+    @State private var showTip = false
+    @AppStorage("previewTipShown") private var tipShown = false
+    @AppStorage("accent") private var accent = 0
 
     private var pack: PackMeta? { lib.packs.first { $0.id == packID } }
 
@@ -186,11 +190,7 @@ struct PackView: View {
                     ForEach(pack.stickers) { s in
                         Button { detail = s } label: {
                             ZStack {
-                                if pack.animated {
-                                    AnimCell(sid: s.id)
-                                } else {
-                                    Image(uiImage: lib.thumb(s.id)).resizable().scaledToFit()
-                                }
+                                Image(uiImage: lib.thumb(s.id)).resizable().scaledToFit()
                             }
                             .padding(6)
                             .aspectRatio(1, contentMode: .fit)
@@ -198,19 +198,38 @@ struct PackView: View {
                             .overlay(alignment: .bottomTrailing) {
                                 Text(s.emojis.first ?? "").font(.caption).padding(3)
                             }
+                            .overlay {
+                                if showTip && s.id == pack.stickers.first?.id {
+                                    Text(tr("انقر للمعاينة", "Tap to preview"))
+                                        .font(.caption2.bold())
+                                        .multilineTextAlignment(.center)
+                                        .padding(6)
+                                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                                        .shadow(radius: 4)
+                                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                                }
+                            }
                         }.buttonStyle(.plain)
                     }
                 }.padding(.horizontal)
             }
             Button {
-                message = WhatsApp.send(pack, lib: lib)
+                send(pack)
             } label: {
-                Label(tr("إضافة إلى واتساب", "Add to WhatsApp"), systemImage: "paperplane.fill")
-                    .frame(maxWidth: .infinity).padding()
-                    .foregroundStyle(.white)
-                    .background(Color.green, in: RoundedRectangle(cornerRadius: 16))
-            }.padding(.horizontal).padding(.bottom, 8)
+                ZStack {
+                    // the hidden label keeps the button height unchanged
+                    Label(tr("إضافة إلى واتساب", "Add to WhatsApp"), systemImage: "paperplane.fill")
+                        .opacity(sending ? 0 : 1)
+                    if sending { ProgressView().tint(Palette.colors[min(accent, Palette.colors.count - 1)]) }
+                }
+                .frame(maxWidth: .infinity).padding()
+                .foregroundStyle(.white)
+                .background(sending ? Color.gray.opacity(0.2) : Color.green, in: RoundedRectangle(cornerRadius: 16))
+            }
+            .disabled(sending)
+            .padding(.horizontal).padding(.bottom, 8)
         }
+        .task(id: pack.stickers.isEmpty) { await showPreviewTip(pack) }
         .navigationTitle(pack.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -248,6 +267,29 @@ struct PackView: View {
         } message: { Text(message ?? "") }
     }
 
+    private func send(_ pack: PackMeta) {
+        if let problem = WhatsApp.check(pack) { message = problem; return }
+        sending = true
+        let library = lib
+        Task.detached(priority: .userInitiated) {
+            let data = WhatsApp.prepare(pack, lib: library)
+            await MainActor.run {
+                sending = false
+                if let data { WhatsApp.open(data) }
+                else { message = tr("فشل تجهيز البيانات", "Failed to prepare data") }
+            }
+        }
+    }
+
+    @MainActor
+    private func showPreviewTip(_ pack: PackMeta) async {
+        guard pack.animated, !pack.stickers.isEmpty, !tipShown else { return }
+        tipShown = true
+        withAnimation { showTip = true }
+        try? await Task.sleep(nanoseconds: 4_000_000_000)
+        withAnimation { showTip = false }
+    }
+
     @MainActor
     private func loadPick(_ animated: Bool) async {
         guard let item = pick else { return }
@@ -278,6 +320,9 @@ struct StickerDetail: View {
     @State private var emoji = "😀"
     @State private var sound: Data?
     @State private var ready = false
+    @State private var compressing = false
+    @State private var version = 0
+    @State private var note: String?
 
     var body: some View {
         NavigationStack {
@@ -286,11 +331,15 @@ struct StickerDetail: View {
                     if let d = lib.data(sticker.id) {
                         ZStack(alignment: .bottomTrailing) {
                             if lib.packs.first(where: { $0.id == packID })?.animated == true {
-                                if ready { StickerPlayer(data: d, sound: sound) }
+                                if ready {
+                                    StickerPlayer(data: d, sound: sound, compressing: compressing, onCompress: compress)
+                                        .id(version)
+                                }
                             } else { AnimView(data: d).frame(width: 200, height: 200) }
                             Text(emoji).font(.system(size: 48)).padding(6)
                         }
                     }
+                    if let note { Text(note).font(.footnote).foregroundStyle(.secondary) }
                     if lib.packs.first(where: { $0.id == packID })?.animated == true, ready { SoundSection(sound: $sound) }
                     EmojiGrid(selection: $emoji)
                 }.padding()
@@ -311,6 +360,31 @@ struct StickerDetail: View {
                         lib.setSound(packID, sticker.id, sound)
                         dismiss()
                     }
+                }
+            }
+        }
+    }
+
+    private func compress() {
+        guard !compressing, let old = lib.data(sticker.id) else { return }
+        if old.count <= Imaging.animatedTarget {
+            note = tr("حجمه مناسب ولا يحتاج ضغط", "Already small enough")
+            return
+        }
+        compressing = true
+        note = nil
+        Task.detached(priority: .userInitiated) {
+            let new = Imaging.recompress(old)
+            await MainActor.run {
+                compressing = false
+                // the sticker may have been deleted while compressing
+                guard lib.packs.contains(where: { $0.stickers.contains { $0.id == sticker.id } }) else { return }
+                if let new, new.count < old.count {
+                    lib.writeSticker(sticker.id, new)
+                    version += 1
+                    note = "\(old.count / 1000) KB → \(new.count / 1000) KB"
+                } else {
+                    note = tr("تعذر ضغط الستيكر أكثر", "Could not compress this sticker further")
                 }
             }
         }
