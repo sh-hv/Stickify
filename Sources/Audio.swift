@@ -291,6 +291,8 @@ struct SoundSection: View {
 struct StickerPlayer: View {
     let data: Data
     let sound: Data?
+    var compressing = false
+    var onCompress: (() -> Void)? = nil
     @StateObject private var box = SoundBox()
     @State private var frames: [(image: UIImage, end: Double)] = []
     @State private var began: Date?
@@ -309,6 +311,16 @@ struct StickerPlayer: View {
             Dock {
                 DockButton(icon: began != nil ? "stop.fill" : played ? "arrow.counterclockwise" : "play.fill",
                            label: tr("تشغيل", "Play"), active: true) { began == nil ? play() : stop() }
+                if let onCompress {
+                    if compressing {
+                        ProgressView().tint(Color.accentColor).frame(width: 46, height: 46)
+                    } else {
+                        DockButton(icon: "arrow.down.right.and.arrow.up.left", label: tr("إعادة ضغط", "Compress again")) {
+                            stop()
+                            onCompress()
+                        }
+                    }
+                }
             }
         }
         .task {

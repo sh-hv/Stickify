@@ -104,12 +104,17 @@ enum Imaging {
             kCGImageSourceThumbnailMaxPixelSize: 512
         ]
         for i in 0..<n {
-            guard let cg = CGImageSourceCreateThumbnailAtIndex(src, i, opts as CFDictionary) else { continue }
             let props = CGImageSourceCopyPropertiesAtIndex(src, i, nil) as? [CFString: Any]
             let g = props?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
             let d = max(0.02, (g?[kCGImagePropertyGIFUnclampedDelayTime] as? Double) ?? (g?[kCGImagePropertyGIFDelayTime] as? Double) ?? 0.1)
             if total + d > maxSeconds { break }
             total += d
+            // merge very short frames so memory stays bounded (about 150 frames at most)
+            if let last = delays.last, last < 1 / videoFPS {
+                delays[delays.count - 1] = last + d
+                continue
+            }
+            guard let cg = CGImageSourceCreateThumbnailAtIndex(src, i, opts as CFDictionary) else { continue }
             frames.append(UIImage(cgImage: cg))
             delays.append(d)
         }
@@ -170,26 +175,59 @@ enum Imaging {
         return SDImageWebPCoder.shared.encodedData(with: frames[0], format: .webP, options: opts)
     }
 
+    static let animatedTarget = 350_000
+
+    // Keeps a share of the frames; each kept frame takes over the time of the dropped ones
+    private static func thin(_ frames: [UIImage], _ durs: [Double], _ keep: Double) -> ([UIImage], [Double]) {
+        let n = frames.count
+        let m = max(2, Int(Double(n) * keep))
+        guard keep < 1, m < n else { return (frames, durs) }
+        var f: [UIImage] = []
+        var d: [Double] = []
+        for i in 0..<m {
+            let a = i * n / m, b = (i + 1) * n / m
+            f.append(frames[a])
+            d.append(durs[a..<b].reduce(0, +))
+        }
+        return (f, d)
+    }
+
     static func encode(frames: [UIImage], durations: [Double]) -> Data? {
         guard !frames.isEmpty, durations.count == frames.count else { return nil }
         let animated = frames.count > 1
-        let limit = animated ? 500_000 : 100_000
-        let cands: [(CGFloat, Double)] = animated
-            ? [(1, 0.75), (1, 0.55), (1, 0.35), (0.85, 0.5), (0.85, 0.3), (0.7, 0.4), (0.7, 0.25), (0.55, 0.3), (0.45, 0.2)]
-            : [(1, 0.9), (1, 0.7), (1, 0.5), (0.85, 0.5), (0.7, 0.4), (0.55, 0.3)]
-        for (s, q) in cands {
-            let fr = s == 1 ? frames : frames.map { resample($0, s) }
+        let limit = animated ? animatedTarget : 100_000
+        // (scale, quality, share of frames): frames are reduced before resolution
+        let cands: [(CGFloat, Double, Double)] = animated
+            ? [(1, 0.75, 1), (1, 0.55, 1), (1, 0.4, 1), (1, 0.5, 0.8), (1, 0.35, 0.8), (1, 0.35, 0.66),
+               (0.85, 0.4, 0.66), (0.85, 0.25, 0.66), (0.7, 0.3, 0.66), (0.55, 0.3, 0.66), (0.45, 0.2, 0.5), (0.35, 0.1, 0.5)]
+            : [(1, 0.9, 1), (1, 0.7, 1), (1, 0.5, 1), (0.85, 0.5, 1), (0.7, 0.4, 1), (0.55, 0.3, 1)]
+        for (s, q, keep) in cands {
+            let (kept, durs) = thin(frames, durations, keep)
+            let fr = s == 1 ? kept : kept.map { resample($0, s) }
             if animated && fr.count > 30 {
                 let n = 20
-                if let p1 = encodeOnce([fr[0]], [durations[0]], q),
-                   let pn = encodeOnce(Array(fr.prefix(n)), Array(durations.prefix(n)), q) {
+                if let p1 = encodeOnce([fr[0]], [durs[0]], q),
+                   let pn = encodeOnce(Array(fr.prefix(n)), Array(durs.prefix(n)), q) {
                     let delta = Double(max(0, pn.count - p1.count)) / Double(n - 1)
                     let est = Double(p1.count) + delta * Double(fr.count - 1)
                     if est > Double(limit) * 1.3 { continue }
                 }
             }
-            if let d = encodeOnce(fr, durations, q), d.count <= limit { return d }
+            if let d = encodeOnce(fr, durs, q), d.count <= limit { return d }
         }
         return nil
+    }
+
+    // Compresses an already saved animated sticker again
+    static func recompress(_ data: Data) -> Data? {
+        guard let anim = SDAnimatedImage(data: data), anim.animatedImageFrameCount > 1 else { return nil }
+        var frames: [UIImage] = []
+        var durs: [Double] = []
+        for i in 0..<anim.animatedImageFrameCount {
+            guard let f = anim.animatedImageFrame(at: i) else { return nil }
+            frames.append(f)
+            durs.append(anim.animatedImageDuration(at: i))
+        }
+        return encode(frames: frames, durations: durs)
     }
 }

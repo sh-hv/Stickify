@@ -474,7 +474,7 @@ struct StickerEditor: View {
     @State private var winEnd = 1.0
     @State private var zoomed = false
     @State private var editingStart = true
-    @State private var fps: Double = Imaging.videoFPS
+    @State private var fps: Double = 12
     @State private var busy = false
     @State private var error: String?
     @State private var pendingData: Data?
@@ -512,7 +512,7 @@ struct StickerEditor: View {
                         HStack(spacing: 12) {
                             if isVideo && vidDur > 0 { trimDock }
                             else if p.shape != .free { roundDock }
-                            if isImage { bgDock }
+                            if isImage { if #available(iOS 17.0, *) { bgDock } }
                         }
                     }
                     zoomRow
@@ -532,6 +532,9 @@ struct StickerEditor: View {
                 }
             }
             .task { await prepare() }
+            .onDisappear {
+                if case .video(let url) = source { try? FileManager.default.removeItem(at: url) }
+            }
             .onChange(of: removeBG) { on in toggleBG(on) }
             .sheet(isPresented: $showEmoji) {
                 EmojiSheet(selection: $emoji, data: pendingData, warning: warning, animated: animatedPack, clip: videoClip, sound: $sound) {
