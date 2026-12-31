@@ -40,7 +40,7 @@ final class Library: ObservableObject {
 
     func persist() {
         if let d = try? JSONEncoder().encode(packs) {
-            try? d.write(to: root.appendingPathComponent("packs.json"))
+            try? d.write(to: root.appendingPathComponent("packs.json"), options: .atomic)
         }
     }
 
@@ -70,8 +70,9 @@ final class Library: ObservableObject {
     }
 
     func writeSticker(_ sid: String, _ data: Data) {
-        try? data.write(to: url(sid))
+        try? data.write(to: url(sid), options: .atomic)
         cache.removeObject(forKey: sid as NSString)
+        objectWillChange.send()
     }
 
     func thumb(_ sid: String) -> UIImage {
@@ -133,13 +134,19 @@ final class Library: ObservableObject {
 }
 
 enum WhatsApp {
-    static func send(_ pack: PackMeta, lib: Library) -> String? {
+    // Quick checks on the main thread, before preparing
+    static func check(_ pack: PackMeta) -> String? {
         guard pack.stickers.count >= 3 else {
             return tr("لازم 3 ستيكرات على الأقل (الحد الأقصى 30)", "You need at least 3 stickers (max 30)")
         }
         guard let wa = URL(string: "whatsapp://stickerPack"), UIApplication.shared.canOpenURL(wa) else {
             return tr("واتساب غير مثبت على الجهاز", "WhatsApp is not installed")
         }
+        return nil
+    }
+
+    // Heavy work: safe to run in the background
+    static func prepare(_ pack: PackMeta, lib: Library) -> Data? {
         let list = Array(pack.stickers.prefix(30))
         let side: CGFloat = 96
         let fmt = UIGraphicsImageRendererFormat(); fmt.scale = 1; fmt.opaque = false
@@ -147,7 +154,7 @@ enum WhatsApp {
         let tray = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: fmt).image { _ in
             first.draw(in: CGRect(x: 0, y: 0, width: side, height: side))
         }
-        guard let trayPNG = tray.pngData() else { return tr("فشل إنشاء أيقونة الحزمة", "Failed to create tray icon") }
+        guard let trayPNG = tray.pngData() else { return nil }
         var items: [[String: Any]] = []
         for s in list {
             guard let d = lib.data(s.id) else { continue }
@@ -167,15 +174,16 @@ enum WhatsApp {
             "animated_sticker_pack": pack.animated,
             "stickers": items
         ]
-        guard let data = try? JSONSerialization.data(withJSONObject: json) else {
-            return tr("فشل تجهيز البيانات", "Failed to prepare data")
-        }
+        return try? JSONSerialization.data(withJSONObject: json)
+    }
+
+    static func open(_ data: Data) {
+        guard let wa = URL(string: "whatsapp://stickerPack") else { return }
         UIPasteboard.general.setItems(
             [["net.whatsapp.third-party.sticker-pack": data]],
             options: [.localOnly: true, .expirationDate: Date(timeIntervalSinceNow: 60)]
         )
         UIApplication.shared.open(wa)
-        return nil
     }
 }
 
